@@ -66,6 +66,7 @@ Alternatively, set environment variables:
 | `PI_APPLET_TERMINAL` | `cosmic-term`          | Terminal emulator                   |
 | `PI_APPLET_DIR`      | `$HOME`                | Working directory                   |
 | `PI_APPLET_PI`       | auto-detected          | Path to the `pi` executable         |
+| `PI_APPLET_NODE`     | auto-detected          | Path to a Node.js >= 22.19 binary   |
 | `PI_APPLET_CMD`      | unset (fast path)      | Full command run by `zsh -ic`       |
 
 The applet uses the launcher when it sits next to the binary (as installed by
@@ -140,6 +141,9 @@ pi-applet/
 - **Terminal does not open:** run the binary directly to see the error:
   `~/.local/bin/pi-applet` (stop with Ctrl+C). Most common cause:
   `cosmic-term` is missing or the path in the `.desktop` file is wrong.
+- **`pi` started with the wrong Node.js version (`enableCompileCache` error):**
+  the launcher searches `~/.local/share/pi-node`, nvm installs and `PATH` for
+  Node.js >= 22.19. Set `PI_APPLET_NODE` to a suitable `node` binary if needed.
 - **`pi` not found:** set `PI_APPLET_PI` to the output of
   `zsh -ic 'command -v pi'`, or set `PI_APPLET_CMD='pi; exec /bin/zsh -i'`
   to resolve `pi` through your normal zsh configuration.

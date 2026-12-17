@@ -13,6 +13,7 @@
 #   PI_APPLET_TERMINAL   terminal binary        (default: cosmic-term)
 #   PI_APPLET_DIR        working directory      (default: $HOME)
 #   PI_APPLET_PI         pi executable          (default: auto-detected)
+#   PI_APPLET_NODE       node executable        (default: auto-detected)
 #   PI_APPLET_CMD        full shell command     (default: unset = fast path)
 #                        Setting this restores `zsh -ic "$PI_APPLET_CMD"`
 #                        and therefore loads ~/.zshrc before starting pi.
@@ -63,6 +64,57 @@ find_pi() {
     return 1
 }
 
+# pi requires Node.js >= 22.19.0. The panel applet inherits the session PATH,
+# which usually points at the old system node, so look for a suitable node as
+# well (managed pi node, nvm installs, then PATH).
+node_is_supported() {
+    NODE_VERSION=$("$1" -p 'process.versions.node' 2>/dev/null || true)
+    NODE_MAJOR=${NODE_VERSION%%.*}
+    NODE_REST=${NODE_VERSION#*.}
+    NODE_MINOR=${NODE_REST%%.*}
+    case "$NODE_MAJOR" in ''|*[!0-9]*) return 1 ;; esac
+    case "$NODE_MINOR" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$NODE_MAJOR" -gt 22 ] || { [ "$NODE_MAJOR" -eq 22 ] && [ "$NODE_MINOR" -ge 19 ]; }
+}
+
+find_node() {
+    if [ -n "${PI_APPLET_NODE:-}" ]; then
+        if [ -x "$PI_APPLET_NODE" ]; then
+            printf '%s\n' "$PI_APPLET_NODE"
+            return 0
+        fi
+        echo "pi-applet: PI_APPLET_NODE is not executable: $PI_APPLET_NODE" >&2
+        return 1
+    fi
+
+    NODE_CANDIDATES="${XDG_DATA_HOME:-$HOME/.local/share}/pi-node/current/bin/node"
+    NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
+    if [ -d "$NVM_DIR/versions/node" ]; then
+        NVM_NODES=$(ls -d "$NVM_DIR"/versions/node/*/bin/node 2>/dev/null | sort -V -r || true)
+        if [ -n "$NVM_NODES" ]; then
+            NODE_CANDIDATES="$NODE_CANDIDATES
+$NVM_NODES"
+        fi
+    fi
+    if COMMAND_NODE=$(command -v node 2>/dev/null || true); then
+        NODE_CANDIDATES="$NODE_CANDIDATES
+$COMMAND_NODE"
+    fi
+    NODE_CANDIDATES="$NODE_CANDIDATES
+/usr/local/bin/node
+/usr/bin/node"
+
+    for NODE_CANDIDATE in $NODE_CANDIDATES; do
+        [ -n "$NODE_CANDIDATE" ] && [ -x "$NODE_CANDIDATE" ] || continue
+        if node_is_supported "$NODE_CANDIDATE"; then
+            printf '%s\n' "$NODE_CANDIDATE"
+            return 0
+        fi
+    done
+
+    return 1
+}
+
 if [ -z "$PI_CMD" ] && PI_BIN=$(find_pi); then
     # pi installed through npm/nvm is a `#!/usr/bin/env node` script, so make
     # the matching node available in PATH.
@@ -70,11 +122,21 @@ if [ -z "$PI_CMD" ] && PI_BIN=$(find_pi); then
     export PI_APPLET_PI_BIN="$PI_BIN"
     export PI_APPLET_PI_DIR="$PI_BIN_DIR"
 
+    if PI_NODE_BIN=$(find_node); then
+        export PI_APPLET_NODE_DIR=$(dirname "$PI_NODE_BIN")
+    else
+        export PI_APPLET_NODE_DIR=""
+    fi
+
     # Use zsh (not sh) so ~/.zshenv is still loaded. It is cheap (a few ms)
     # and typically provides tokens, JAVA_HOME and PATH additions. Only the
     # expensive interactive ~/.zshrc is skipped.
     exec "$TERMINAL" -w "$WORKDIR" -- /bin/zsh -c '
-        PATH="$PI_APPLET_PI_DIR${PATH:+:$PATH}"
+        if [ -n "$PI_APPLET_NODE_DIR" ]; then
+            PATH="$PI_APPLET_PI_DIR:$PI_APPLET_NODE_DIR${PATH:+:$PATH}"
+        else
+            PATH="$PI_APPLET_PI_DIR${PATH:+:$PATH}"
+        fi
         export PATH
         "$PI_APPLET_PI_BIN"
         exec /bin/zsh -i
